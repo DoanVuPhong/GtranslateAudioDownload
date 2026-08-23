@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TTS Downloader</title>
+    <link
+      rel="stylesheet"
+      href="{{ url_for('static', filename='css/style.css') }}"
+    />
+  </head>
+  <body>
+    <div class="card">
+      <h1>🔊 TTS Downloader</h1>
+      <form id="tts-form" action="/download" method="POST">
+        <label for="lang">Language</label>
+        <select id="lang" name="lang">
+          <option value="vi">🇻🇳 Tiếng Việt</option>
+          <option value="en">🇬🇧 English</option>
+        </select>
+
+        <label for="text">Text <span id="counter">0 / 500</span></label>
+        <textarea
+          id="text"
+          name="text"
+          maxlength="500"
+          placeholder="Nhập văn bản tại đây..."
+          rows="5"
+        ></textarea>
+
+        <p id="error-msg" class="error" hidden></p>
+
+        <button type="submit">⬇ Download MP3</button>
+      </form>
+    </div>
+
+    <script>
+      const textarea = document.getElementById("text");
+      const counter = document.getElementById("counter");
+      const form = document.getElementById("tts-form");
+      const errorEl = document.getElementById("error-msg");
+
+      textarea.addEventListener("input", () => {
+        counter.textContent = `${textarea.value.length} / 500`;
+      });
+
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        errorEl.hidden = true;
+
+        const res = await fetch("/download", {
+          method: "POST",
+          body: new FormData(form),
+        });
+
+        if (!res.ok) {
+          const data = await res
+            .json()
+            .catch(() => ({ error: "Unknown error" }));
+          errorEl.textContent = data.error;
+          errorEl.hidden = false;
+          return;
+        }
+
+        const blob = await res.blob();
+        const cd = res.headers.get("Content-Disposition") ?? "";
+        const match = cd.match(/filename\*?=(?:UTF-8''|")?([^";]+)/i);
+        const fname = match ? decodeURIComponent(match[1]) : "audio.mp3";
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = fname;
+        a.click();
+        URL.revokeObjectURL(url);
+      });
+    </script>
+  </body>
+</html>
