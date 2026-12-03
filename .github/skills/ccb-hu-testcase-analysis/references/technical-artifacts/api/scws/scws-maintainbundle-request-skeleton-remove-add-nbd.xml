@@ -1,0 +1,25 @@
+<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"
+                  xmlns:sel="http://selfcare.telco.hsntech.com">
+   <soapenv:Header/>
+   <soapenv:Body>
+      <sel:maintainBundleRequest>
+         <sel:maintainBundleAction effective="NEXTBILLDATE" acceptWarning="true">
+            <sel:externalSystemId>ADMIN</sel:externalSystemId>
+            <sel:accountNumber>{accountNumber}</sel:accountNumber>
+            <sel:subscriptionNumber>{subscriptionNumber}</sel:subscriptionNumber>
+            <sel:bundleActions>
+               <sel:bundleAction actionType="REMOVE">
+                  <sel:group>ADDITIONAL</sel:group>
+                  <sel:groupCode>{currentGroup}</sel:groupCode>
+                  <sel:bundleCode>{currentBundleCode}</sel:bundleCode>
+               </sel:bundleAction>
+               <sel:bundleAction actionType="ADD">
+                  <sel:group>ADDITIONAL</sel:group>
+                  <sel:groupCode>{newGroup}</sel:groupCode>
+                  <sel:bundleCode>{newBundleCode}</sel:bundleCode>
+               </sel:bundleAction>
+            </sel:bundleActions>
+         </sel:maintainBundleAction>
+      </sel:maintainBundleRequest>
+   </soapenv:Body>
+</soapenv:Envelope>

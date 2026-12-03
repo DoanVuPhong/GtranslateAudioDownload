@@ -1,8 +1,0 @@
-__pycache__/
-*.pyc
-*.pyo
-*.mp3
-.git/
-.github/
-.nova/
-specs/

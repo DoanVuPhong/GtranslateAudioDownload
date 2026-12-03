@@ -1,0 +1,14 @@
+{
+  "roots": [
+    { "path": "%APPDATA%\\Code\\User\\workspaceStorage", "enabled": true },
+    { "path": "%APPDATA%\\Code - Insiders\\User\\workspaceStorage", "enabled": false }
+  ],
+  "dataRoot": "%USERPROFILE%\\.copilot-usage",
+  "ledgerPath": "%USERPROFILE%\\.copilot-usage\\usage-ledger.jsonl",
+  "graceSeconds": 120,
+  "abandonSeconds": 86400,
+  "throttleSeconds": 60,
+  "includeBuiltinSkills": false,
+  "specRepoMarker": "ccb-hu-tm-specs",
+  "staleAfterHours": 24
+}

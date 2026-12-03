@@ -1,1 +1,17 @@
-packages: {}
+packages:
+    ccb-hu-nova-feature-management-skill:
+        source: hansen-technologies/ccb-hu-nova-packages
+        version: latest
+        path: packages/ccb-hu-nova-feature-management-skill
+    ccb-hu-git-manager-skill:
+        source: hansen-technologies/ccb-hu-nova-packages
+        version: latest
+        path: packages/ccb-hu-git-manager-skill
+    ccb-hu-code-review-skill:
+        source: hansen-technologies/ccb-hu-nova-packages
+        version: latest
+        path: packages/ccb-hu-code-review-skill
+    ccb-hu-distro:
+        source: hansen-technologies/ccb-hu-nova-packages
+        version: latest
+        path: packages/ccb-hu-distro

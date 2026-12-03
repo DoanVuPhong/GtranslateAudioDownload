@@ -1,0 +1,53 @@
+{
+  "jira_id": "HTM-XXXXX",
+  "title": "Story Title",
+  "account": "Account Name - Description - (SOW Code)",
+  "summary": {
+    "epic": "HTM-XXXXX - Epic Name",
+    "tester": "Tester Name or TBD",
+    "team": "System Test",
+    "sprint": "Sprint Name or empty string",
+    "version": "Release X.Y",
+    "notes": "Test environment or additional notes",
+    "_COMMENT_stories": "⚠️ REQUIRED - Do NOT omit this array. Summary sheet will be missing story info without it.",
+    "stories": [
+      {
+        "id": "HTM-XXXXX",
+        "description": "Story description from Jira summary",
+        "owner": "Tester Name or TBD",
+        "sheet": "HTM-XXXXX"
+      }
+    ]
+  },
+  "scenarios": [
+    {
+      "number": 1,
+      "category": "Positive",
+      "summary": "Test scenario description",
+      "conditions": {
+        "Test Conditions": "N/A",
+        "Preconditions": "- Precondition 1\n- Precondition 2",
+        "Trigger Event / When": "E2E trigger (e.g., Submit order → reach step X)"
+      },
+      "expected": "- Expected outcome 1\n- Expected outcome 2"
+    },
+    {
+      "number": 2,
+      "category": "Negative",
+      "summary": "Negative test scenario",
+      "conditions": {
+        "Test Conditions": "N/A",
+        "Preconditions": "- Precondition 1\n- Precondition 2",
+        "Trigger Event / When": "E2E trigger"
+      },
+      "expected": "- Expected outcome 1\n- Expected outcome 2"
+    }
+  ],
+  "summary": {
+    "totalScenarios": 2,
+    "positive": 1,
+    "negative": 1,
+    "edgeCases": 0,
+    "coverage": "100%"
+  }
+}

@@ -1,0 +1,93 @@
+<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:ord="http://order.telco.hsntech.com">
+   <soapenv:Header/>
+   <soapenv:Body>
+      <ns2:createOrder type="NEW" correlationId="" xmlns:ns2="http://order.telco.hsntech.com">
+         <account type="RESIDENTIAL">
+            <contact type="BILLING" language="en_GB">
+               <title>Mr</title>
+               <firstName>Lucas</firstName>
+               <lastName>Instore_device_02</lastName>
+               <telephoneNumbers defaultContact="daytime">
+                  <daytime>0398403850</daytime>
+                  <evening>0208619999</evening>
+                  <mobile>02086999990</mobile>
+               </telephoneNumbers>
+               <emailAddress>lucas.tran@hansencx.com</emailAddress>
+               <birthDate>1980-03-29</birthDate>
+            </contact>
+            <billingAddress>
+               <buildingIdentifier>1601</buildingIdentifier>
+               <addressLine1>Velvet, GrapeThink</addressLine1>
+               <addressLine2>On The Line of Sky</addressLine2>
+               <town>Starry Night</town>
+               <country>United Kingdom</country>
+               <postcode>CF828BB</postcode>
+               <ptc_abs_code>PTCABS22909763</ptc_abs_code>
+               <startDate>1984-08-08</startDate>
+            </billingAddress>
+            <accountDetail>
+               <username>Instore_device_02</username>
+               <password>Password1</password>
+               <securityQuestion>Mothers maiden name?</securityQuestion>
+               <securityAnswer>nguyen</securityAnswer>
+            </accountDetail>
+            <businessDetail>
+               <businessName>SkyWalker Onlines(Pty) Ltd</businessName>
+            </businessDetail>
+            <billingDetail>
+               <billGroupId>906</billGroupId>
+               <preferredNotification>SMS</preferredNotification>
+               <paymentDetail type="DD">
+                  <directDebit>
+                     <bankName>Lucas bankName</bankName>
+                     <sortCode>107999</sortCode>
+                     <accountNumber>88837491</accountNumber>
+                     <accountName>Lucas Account Name</accountName>
+                  </directDebit>
+               </paymentDetail>
+               <billFormat>SUMMARY</billFormat>
+               <clubcardNumber>634143330730912784</clubcardNumber>
+            </billingDetail>
+         </account>
+         <verification runCreditCheck="false" resumePreOrBackOrder="true" termsAndConditionsAccepted="true" refundableDepositAccepted="false" acceptAgreement="false">
+            <interconnect>
+               <param name="PAYASYOUGO"/>
+            </interconnect>
+         </verification>
+         <orderDetail paymentMethod="TILL" orderRef="12345" ipAddress="160.206.234.22" salesChannel="instore" branchId="5745" agentId="55555" externalSystemID="COCO" devicePrint="232342344">
+            <dateTime>2011-06-10T16:44:31.0Z</dateTime>
+            <orderItem dealSKU="DEAL-INHAND" masterSubscription="true" id="1">
+               <serviceRef reference="Mobile 1">07975733429</serviceRef>
+               <tariff productCode="FC12-750-250SO-5MA">
+                  <deliveryMethod>INHAND</deliveryMethod>
+               </tariff>
+               <device productCode="SSA12BL-18-0565-60">
+                  <deliveryMethod>INHAND</deliveryMethod>
+                  <imei>359090017074582</imei>
+                  <serialNumber>123152436457568486784684</serialNumber>
+                  <agreement provider="AGRTESCOMOBILE"/>
+                  <simRequested>4G-SIM</simRequested>
+               </device>
+               <discBundle productCode="02000-SB-A" bundleGroup="SB-GRP-A">
+                  <deliveryMethod>INHAND</deliveryMethod>
+               </discBundle>
+               <sim type="BLANK" ssn="8944110060001174129"/>
+            </orderItem>
+            <receipt type="TILL" dateTime="2011-06-10T16:44:31.0Z">
+               <reference>1234123412341</reference>
+               <amount>400.00</amount>
+            </receipt>
+            <paymentRequest>
+               <cardTokenDetails>
+                  <registrationID>8ac7a49f76600f4a01766023fbee2f5c</registrationID>
+                  <paymentBrand>VI</paymentBrand>
+                  <last4digits>0010</last4digits>
+                  <expiryMonth>10</expiryMonth>
+                  <expiryYear>2030</expiryYear>
+                  <storeCardForFuture>false</storeCardForFuture>
+               </cardTokenDetails>
+            </paymentRequest>
+         </orderDetail>
+      </ns2:createOrder>
+   </soapenv:Body>
+</soapenv:Envelope>

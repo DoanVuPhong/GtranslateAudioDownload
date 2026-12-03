@@ -1,0 +1,85 @@
+{
+  "_instructions": "Map keyword phrases to exact heading text from HUB Functional Overview v5.1. Keys are lowercase phrases found in SOW titles/summaries. Values must exactly match a ### heading in the document. Taxonomy overrides scoring — use for high-confidence known mappings only. Add new entries as new SOWs are processed.",
+
+  "_available_headings": [
+    "Core Functionality",
+    "Adjustment Creation and Maintenance",
+    "Adjustment Processing",
+    "Payment Allocation",
+    "Viewing Payments",
+    "Dishonour/Void Payment",
+    "Task Management",
+    "Exception Management",
+    "HUB to Order Entry Product Synchronisation",
+    "HUB Product Data Attributes",
+    "Discount Bundles",
+    "Creation of General Ledger Transactions",
+    "Security",
+    "Rebiller Maintenance"
+  ],
+
+  "payment plan": "Payment Allocation",
+  "payment plans": "Payment Allocation",
+  "service break": "Payment Allocation",
+  "forbearance": "Payment Allocation",
+  "instalment": "Payment Allocation",
+  "debt recovery": "Payment Allocation",
+  "fca": "Payment Allocation",
+
+  "dishonour": "Dishonour/Void Payment",
+  "chargeback": "Dishonour/Void Payment",
+  "void payment": "Dishonour/Void Payment",
+  "automated chargeback": "Dishonour/Void Payment",
+
+  "payment field": "Payment Allocation",
+  "payment validation": "Payment Allocation",
+  "payment gateway": "Payment Allocation",
+  "aci": "Payment Allocation",
+  "scws payment": "Payment Allocation",
+  "self care payment": "Payment Allocation",
+  "mobile payment": "Payment Allocation",
+  "cca payment": "Payment Allocation",
+  "ad hoc payment": "Payment Allocation",
+  "payment option": "Payment Allocation",
+
+  "cancel payment": "Payment Allocation",
+  "payment cancel": "Payment Allocation",
+
+  "security encode": "Security",
+  "url parameter": "Security",
+  "encode incoming": "Security",
+  "monitoring hub user": "Security",
+  "audit log": "Security",
+  "privileged account": "Security",
+  "function group": "Security",
+
+  "discount bundle": "Discount Bundles",
+  "bundle configuration": "Discount Bundles",
+  "loyalty bundle": "Discount Bundles",
+  "retention bundle": "Discount Bundles",
+  "one off bundle": "Discount Bundles",
+  "bonus bundle": "Discount Bundles",
+
+  "exception management": "Exception Management",
+  "task management": "Task Management",
+
+  "product synchronis": "HUB to Order Entry Product Synchronisation",
+  "product sync": "HUB to Order Entry Product Synchronisation",
+  "product catalogue": "HUB Product Data Attributes",
+  "product attribute": "HUB Product Data Attributes",
+  "product maintenance": "HUB Product Data Attributes",
+
+  "general ledger": "Creation of General Ledger Transactions",
+  "gl transaction": "Creation of General Ledger Transactions",
+
+  "rebiller": "Rebiller Maintenance",
+
+  "adjustment": "Core Functionality",
+  "write off": "Core Functionality",
+  "write-off": "Core Functionality",
+  "bill scheduling": "Core Functionality",
+  "bill calendar": "Core Functionality",
+  "bill date": "Core Functionality",
+  "ofcom": "Core Functionality",
+  "contract extract": "Core Functionality"
+}

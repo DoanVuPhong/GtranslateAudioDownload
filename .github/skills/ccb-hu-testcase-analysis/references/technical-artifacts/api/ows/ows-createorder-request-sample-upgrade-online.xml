@@ -1,0 +1,44 @@
+<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:ord="http://order.telco.hsntech.com">
+   <soapenv:Header/>
+   <soapenv:Body>
+      <ns2:createOrder type="UPGRADE" correlationId="ff65df63-a096-43b6-9c95-6c1059f15434" provisioningSystem="OCS" xmlns:ns2="http://order.telco.hsntech.com">
+         <account accountNumber="110431545" type="RESIDENTIAL"/>
+         <verification resumePreOrBackOrder="true" runCreditCheck="false" termsAndConditionsAccepted="true" refundableDepositAccepted="false" acceptAgreement="true">
+            <interconnect>
+               <param name="PAYASYOUGO">023445502030</param>
+            </interconnect>
+         </verification>
+         <orderDetail orderRef="12345" ipAddress="160.206.234.22" salesChannel="online" paymentMethod="CARD" agentId="55555" branchId="BRANCH001" externalSystemID="COCO" devicePrint="DEVICEPRINT-AA">
+            <dateTime>2011-06-10T16:44:31.0Z</dateTime>
+            <orderItem id="1" dealSKU="10994" masterSubscription="true">
+               <serviceRef reference="UPPRe">07891234567</serviceRef>
+               <tariff productCode="MC36-1200-500-LC12">
+                  <deliveryMethod>INHAND</deliveryMethod>
+               </tariff>
+               <device productCode="SSS732GO-36-1232-60">
+                  <deliveryMethod>DELIVER</deliveryMethod>
+                  <imei>359090017074582</imei>
+                  <serialNumber>123152436457568486784684</serialNumber>
+                  <agreement provider="AGRTESCOMOBILE"/>
+                  <simRequested>4G-SIM</simRequested>
+               </device>
+               <discBundle productCode="0-SB-C" bundleGroup="SB-GRP-C">
+                  <deliveryMethod>INHAND</deliveryMethod>
+               </discBundle>
+               <sim type="BLANK" distributor="OAKWOOD" ssn=""/>
+            </orderItem>
+            <orderEvent dateTime="2013-06-10T16:41:30.0Z" eventType="Initiated Order">Started Order</orderEvent>
+            <paymentRequest>
+               <cardTokenDetails>
+                  <registrationID>8ac7a4a08e2ce9e0018e2d8767732644</registrationID>
+                  <paymentBrand>MC</paymentBrand>
+                  <last4digits>1345</last4digits>
+                  <expiryMonth>10</expiryMonth>
+                  <expiryYear>2029</expiryYear>
+                  <storeCardForFuture>false</storeCardForFuture>
+               </cardTokenDetails>
+            </paymentRequest>
+         </orderDetail>
+      </ns2:createOrder>
+   </soapenv:Body>
+</soapenv:Envelope>

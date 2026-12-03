@@ -1,0 +1,1748 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="dark" />
+<title>Copilot AIC Usage Dashboard</title>
+<!--
+  Self-contained, single-file, offline dashboard. No CDN, no network calls, no fetch/XHR — data
+  arrives via the `usage-summary.js` script-tag shim (`window.USAGE_SUMMARY = {...}`), written
+  next to this file by collect.js on every successful, non-throttled run. Opening this file
+  directly (double-click, file:// URL) works with no server, because a classic <script src>
+  (unlike an ES module import) is not blocked by file:// CORS restrictions in any major browser.
+
+  Hard requirement (defense in depth, see rollup.js / collect.js's escaping comments): every
+  data-derived string in this page is inserted via textContent / DOM createTextNode / SVG
+  attribute APIs — never innerHTML. This file intentionally contains zero uses of `innerHTML`
+  (grep-enforced by __tests__/summary-escaping.test.js) so there is no ambiguity about "static
+  vs data" innerHTML usage to review.
+
+  Visual design: committed light glassmorphism theme — white frosted translucent panels over a
+  pale-blue aurora gradient, with Tesco-blue (#00539f) action accents. Chart series colors are
+  the 8-slot light categorical palette validated for CVD separation and normal-vision
+  separation against the effective panel surface (#f7fafd); the three sub-3:1-contrast slots
+  (aqua/yellow/magenta) rely on the relief rule — every chart ships visible value labels and a
+  full table view. Categories beyond the 8 slots fold into "Other" — hues are assigned by fixed
+  slot order, never cycled.
+-->
+<style>
+  :root {
+    color-scheme: light;
+    --bg-0: #eef4fa;
+    --text: #0f2540;
+    --text-2: #33496a;
+    --muted: #64748f;
+    --glass-border: rgba(13, 59, 120, 0.10);
+    --accent: #00539f;
+    --series-1: #2a78d6;
+    --series-2: #eb6834;
+    --series-3: #1baf7a;
+    --series-4: #eda100;
+    --series-5: #e87ba4;
+    --series-6: #008300;
+    --series-7: #4a3aa7;
+    --series-8: #e34948;
+    --radius: 16px;
+  }
+  * { box-sizing: border-box; }
+  html { height: 100%; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
+    background: linear-gradient(200deg, #f5f9fe 0%, #e9f1fa 45%, #eef4fb 100%) fixed, var(--bg-0);
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+  }
+  svg text { font-family: inherit; }
+  ::selection { background: rgba(0, 105, 198, 0.22); }
+
+  /* fixed aurora layer behind everything — gives the frosted panels something to refract */
+  .aurora {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      radial-gradient(52rem 36rem at 12% -6%, rgba(0, 105, 198, 0.12), transparent 62%),
+      radial-gradient(46rem 32rem at 92% 4%, rgba(58, 155, 255, 0.10), transparent 60%),
+      radial-gradient(50rem 38rem at 50% 112%, rgba(0, 83, 159, 0.08), transparent 62%);
+  }
+
+  .shell { max-width: 1240px; margin: 0 auto; padding: 28px 24px 40px; }
+
+  /* shared frosted-glass panel recipe */
+  .hero-card, .totals-card, .filters, .chart-box, .table-box, .footnote, .banner:not(.hidden) {
+    background: linear-gradient(155deg, rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.70) 40%, rgba(255, 255, 255, 0.58));
+    backdrop-filter: blur(18px) saturate(150%);
+    -webkit-backdrop-filter: blur(18px) saturate(150%);
+    border: 1px solid rgba(255, 255, 255, 0.85);
+    border-radius: var(--radius);
+    box-shadow: 0 18px 40px rgba(23, 66, 133, 0.10), 0 2px 8px rgba(23, 66, 133, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  }
+
+  /* ── header ── */
+  .page-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-bottom: 20px;
+  }
+  .brand { display: flex; align-items: center; gap: 14px; }
+  .brand-mark {
+    width: 42px;
+    height: 42px;
+    flex: none;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #0069c6, #00539f);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 8px 20px rgba(0, 83, 159, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  }
+  h1 { font-size: 21px; font-weight: 650; margin: 0; letter-spacing: -0.01em; }
+  .subtitle { color: var(--muted); font-size: 12px; margin: 3px 0 0; }
+  h2 {
+    font-size: 11px;
+    font-weight: 650;
+    margin: 0 0 14px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+  }
+
+  /* ── banner ── */
+  .banner { padding: 11px 16px; border-radius: 12px; font-size: 13px; margin-bottom: 16px; }
+  .banner.hidden { display: none; }
+  .banner.stale { background: rgba(237, 161, 0, 0.10); border-color: rgba(237, 161, 0, 0.35); color: #8a5b00; }
+  .banner.stale::before { content: "⚠ "; }
+  .banner.empty { background: rgba(0, 105, 198, 0.08); border-color: rgba(0, 105, 198, 0.30); color: #00539f; }
+  .banner.empty::before { content: "ℹ "; }
+
+  /* ── section captions ── */
+  .row-caption {
+    font-size: 11px;
+    font-weight: 650;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    margin: 0 0 10px 2px;
+  }
+
+  /* ── "today" hero tiles ── */
+  .hero-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 14px;
+    margin-bottom: 20px;
+  }
+  .hero-card { padding: 18px 20px 16px; min-width: 0; }
+  .hero-card::before {
+    content: "";
+    display: block;
+    width: 28px;
+    height: 3px;
+    border-radius: 2px;
+    background: linear-gradient(90deg, #0069c6, #3a9bff);
+    margin-bottom: 12px;
+  }
+  .hero-card .label {
+    font-size: 10.5px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.09em;
+    font-weight: 600;
+  }
+  .hero-card .value { font-size: 30px; font-weight: 700; margin-top: 7px; letter-spacing: -0.02em; }
+  .hero-card .sub {
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 7px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* ── stat tiles ── */
+  .totals-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 14px;
+    margin-bottom: 16px;
+  }
+  .totals-card { padding: 16px 18px 15px; }
+  .totals-card .label {
+    font-size: 10.5px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.09em;
+    font-weight: 600;
+  }
+  .totals-card .value { font-size: 26px; font-weight: 650; margin-top: 6px; letter-spacing: -0.01em; }
+
+  /* ── filters ── */
+  .filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    margin-bottom: 16px;
+  }
+  .preset-group {
+    display: inline-flex;
+    gap: 2px;
+    padding: 3px;
+    background: rgba(13, 59, 120, 0.05);
+    border: 1px solid var(--glass-border);
+    border-radius: 10px;
+  }
+  .preset-btn {
+    border: none;
+    background: transparent;
+    color: var(--text-2);
+    border-radius: 8px;
+    padding: 6px 14px;
+    font-size: 12px;
+    font-weight: 500;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .preset-btn:hover { background: rgba(13, 59, 120, 0.07); color: var(--text); }
+  .preset-btn.active {
+    background: linear-gradient(180deg, #0069c6, #00539f);
+    color: #fff;
+    box-shadow: 0 3px 10px rgba(0, 83, 159, 0.30);
+  }
+  .filters .sep { width: 1px; height: 22px; background: var(--glass-border); margin: 0 4px; }
+  .filters .filter-label { font-size: 11.5px; color: var(--muted); }
+  .filters input[type="date"] {
+    color-scheme: light;
+    font-family: inherit;
+    font-size: 12px;
+    padding: 7px 10px;
+    background: rgba(255, 255, 255, 0.75);
+    border: 1px solid rgba(13, 59, 120, 0.15);
+    border-radius: 9px;
+    color: var(--text);
+  }
+  .filters .apply-btn {
+    border: none;
+    background: linear-gradient(180deg, #0069c6, #00539f);
+    color: #fff;
+    border-radius: 9px;
+    padding: 7px 16px;
+    font-size: 12px;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    box-shadow: 0 3px 10px rgba(0, 83, 159, 0.28);
+    transition: filter 0.15s ease;
+  }
+  .filters .apply-btn:hover { filter: brightness(1.12); }
+  .preset-btn:focus-visible, .apply-btn:focus-visible, .exports button:focus-visible, .filters input:focus-visible {
+    outline: 2px solid rgba(0, 105, 198, 0.55);
+    outline-offset: 1px;
+  }
+
+  /* ── chart panel header with inline controls ── */
+  .chart-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+  }
+  .chart-head h2 { margin: 0; }
+  .chart-controls { display: flex; gap: 8px; flex-wrap: wrap; }
+  .mini-group {
+    display: inline-flex;
+    gap: 2px;
+    padding: 2px;
+    background: rgba(13, 59, 120, 0.05);
+    border: 1px solid var(--glass-border);
+    border-radius: 9px;
+  }
+  .mini-btn {
+    border: none;
+    background: transparent;
+    color: var(--text-2);
+    border-radius: 7px;
+    padding: 4px 11px;
+    font-size: 11.5px;
+    font-weight: 500;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .mini-btn:hover { background: rgba(13, 59, 120, 0.07); color: var(--text); }
+  .mini-btn.active {
+    background: linear-gradient(180deg, #0069c6, #00539f);
+    color: #fff;
+    box-shadow: 0 2px 8px rgba(0, 83, 159, 0.28);
+  }
+  .mini-btn:focus-visible { outline: 2px solid rgba(0, 105, 198, 0.55); outline-offset: 1px; }
+  #column-chart rect { transition: fill 0.15s ease; }
+
+  /* ── tab bar (Overview / Breakdown) ── */
+  .tab-bar {
+    display: inline-flex;
+    gap: 2px;
+    padding: 3px;
+    background: rgba(13, 59, 120, 0.05);
+    border: 1px solid var(--glass-border);
+    border-radius: 11px;
+    margin-bottom: 16px;
+  }
+  .tab-btn {
+    border: none;
+    background: transparent;
+    color: var(--text-2);
+    border-radius: 9px;
+    padding: 8px 24px;
+    font-size: 13px;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .tab-btn:hover { background: rgba(13, 59, 120, 0.07); color: var(--text); }
+  .tab-btn.active {
+    background: linear-gradient(180deg, #0069c6, #00539f);
+    color: #fff;
+    box-shadow: 0 3px 10px rgba(0, 83, 159, 0.30);
+  }
+  .tab-btn:focus-visible { outline: 2px solid rgba(0, 105, 198, 0.55); outline-offset: 1px; }
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+
+  /* ── breakdown tab: full-width stacked tables with expandable rows ── */
+  .breakdown-grid { display: grid; grid-template-columns: 1fr; gap: 14px; margin-bottom: 16px; }
+  tr.expand-row { cursor: pointer; }
+  tr.expand-row:focus-visible { outline: 2px solid rgba(0, 105, 198, 0.55); outline-offset: -2px; }
+  tr.expand-row td:first-child { font-weight: 600; }
+  .chev {
+    display: inline-block;
+    margin-right: 8px;
+    color: var(--muted);
+    font-size: 10px;
+    transition: transform 0.15s ease;
+  }
+  tr.expand-row.open .chev { transform: rotate(90deg); }
+  .sub-count { color: var(--muted); font-weight: 400; font-size: 11px; margin-left: 8px; }
+  tr.child-row td { background: rgba(0, 105, 198, 0.035); font-size: 11.5px; }
+  tr.child-row td:first-child { padding-left: 36px; color: var(--text-2); font-weight: 400; }
+  tr.child-row.hidden-row { display: none; }
+
+  /* ── charts ── */
+  .charts-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 14px;
+    margin-bottom: 16px;
+  }
+  .chart-box { padding: 18px 18px 16px; min-width: 0; }
+  .chart-box.wide { grid-column: 1 / -1; }
+  .chart-box svg { width: 100%; height: auto; display: block; }
+  .donut-row { display: flex; align-items: center; gap: 20px; }
+  .donut-row svg { width: 152px; flex: none; }
+  .donut-legend { flex: 1; min-width: 0; }
+  .legend { list-style: none; margin: 0; padding: 0; font-size: 12px; display: flex; flex-direction: column; gap: 7px; }
+  .legend li { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .swatch {
+    width: 9px;
+    height: 9px;
+    border-radius: 3px;
+    display: inline-block;
+    flex: none;
+    box-shadow: 0 0 0 1px rgba(13, 59, 120, 0.12);
+  }
+  .legend-name { color: var(--text-2); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .legend-pct { color: var(--muted); font-variant-numeric: tabular-nums; width: 46px; text-align: right; flex: none; }
+  .legend-val { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+  #pie-agent circle, #pie-model circle { transition: opacity 0.15s ease, stroke-width 0.15s ease; }
+  #bar-skill rect { transition: fill 0.15s ease; }
+
+  /* ── tables ── */
+  .table-box { padding: 18px 18px 10px; min-width: 0; overflow-x: auto; }
+  table.data-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  table.data-table th {
+    text-align: left;
+    padding: 0 8px 8px;
+    color: var(--muted);
+    font-weight: 600;
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    border-bottom: 1px solid rgba(13, 59, 120, 0.14);
+  }
+  table.data-table td {
+    text-align: left;
+    padding: 7px 8px;
+    border-bottom: 1px solid rgba(13, 59, 120, 0.07);
+    color: var(--text-2);
+  }
+  table.data-table td:first-child { color: var(--text); }
+  table.data-table tbody tr:last-child td { border-bottom: none; }
+  table.data-table tbody tr:hover td { background: rgba(0, 105, 198, 0.045); }
+  table.data-table td.num, table.data-table th.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+  /* ── footnote / footer / exports ── */
+  .footnote { padding: 14px 18px; font-size: 12px; color: var(--muted); margin-bottom: 20px; }
+  .footnote p { margin: 0 0 6px; }
+  .footnote p:last-child { margin-bottom: 0; }
+  .footnote strong { color: var(--text-2); font-weight: 600; }
+  .exports { display: flex; gap: 10px; }
+  .exports button {
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--text-2);
+    background: rgba(255, 255, 255, 0.72);
+    border: 1px solid rgba(13, 59, 120, 0.14);
+    border-radius: 10px;
+    padding: 8px 16px;
+    cursor: pointer;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  }
+  .exports button:hover { color: var(--accent); background: #ffffff; border-color: rgba(0, 105, 198, 0.40); }
+  footer { text-align: center; font-size: 11.5px; color: var(--muted); padding: 6px 0 10px; }
+  footer code {
+    background: rgba(13, 59, 120, 0.06);
+    border: 1px solid rgba(13, 59, 120, 0.10);
+    padding: 2px 7px;
+    border-radius: 6px;
+    font-size: 10.5px;
+    color: var(--text-2);
+  }
+
+  /* ── hover tooltip (built with textContent only, like everything else) ── */
+  .viz-tooltip {
+    position: fixed;
+    z-index: 50;
+    pointer-events: none;
+    opacity: 0;
+    min-width: 140px;
+    max-width: 320px;
+    padding: 9px 11px;
+    font-size: 12px;
+    background: rgba(10, 30, 58, 0.95);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 10px;
+    box-shadow: 0 12px 30px rgba(10, 30, 58, 0.35);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    transition: opacity 0.12s ease;
+  }
+  .viz-tooltip.visible { opacity: 1; }
+  .tip-title { font-weight: 600; font-size: 11.5px; color: #ffffff; margin-bottom: 5px; word-break: break-all; }
+  .tip-row { display: flex; align-items: center; gap: 7px; margin-top: 3px; }
+  .tip-swatch { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+  .tip-label { color: #a9bad2; }
+  .tip-value { color: #ffffff; font-weight: 600; margin-left: auto; font-variant-numeric: tabular-nums; }
+
+  @media (max-width: 640px) {
+    .shell { padding: 16px 12px 32px; }
+    .page-header { flex-direction: column; align-items: flex-start; }
+    .donut-row { flex-direction: column; align-items: stretch; }
+    .donut-row svg { margin: 0 auto; }
+  }
+</style>
+</head>
+<body>
+
+<div class="aurora" aria-hidden="true"></div>
+
+<div class="shell">
+
+<div id="staleness-banner" class="banner hidden"></div>
+
+<header class="page-header">
+  <div class="brand">
+    <div class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="20" height="20">
+        <rect x="4" y="11" width="3.2" height="9" rx="1.1" fill="#fff" opacity="0.95"></rect>
+        <rect x="10.4" y="6" width="3.2" height="14" rx="1.1" fill="#fff" opacity="0.8"></rect>
+        <rect x="16.8" y="3" width="3.2" height="17" rx="1.1" fill="#fff" opacity="0.6"></rect>
+      </svg>
+    </div>
+    <div class="brand-text">
+      <h1>Copilot AIC Usage</h1>
+      <p class="subtitle" id="generated-subtitle"></p>
+    </div>
+  </div>
+  <div class="exports">
+    <button id="btn-export-csv" type="button">Export CSV</button>
+    <button id="btn-export-md" type="button">Export report</button>
+  </div>
+</header>
+
+<p class="row-caption">Today</p>
+<div class="hero-row" id="today-row"></div>
+
+<div class="filters" id="filters">
+  <div class="preset-group" role="group" aria-label="Date range presets">
+    <button class="preset-btn" data-preset="today" type="button">Today</button>
+    <button class="preset-btn" data-preset="7d" type="button">7d</button>
+    <button class="preset-btn" data-preset="30d" type="button">30d</button>
+    <button class="preset-btn active" data-preset="all" type="button">All</button>
+  </div>
+  <span class="sep"></span>
+  <label for="since-input" class="filter-label">From</label>
+  <input type="date" id="since-input" />
+  <label for="until-input" class="filter-label">To</label>
+  <input type="date" id="until-input" />
+  <button class="apply-btn" id="apply-custom-btn" type="button">Apply</button>
+</div>
+
+<p class="row-caption">Selected range</p>
+<div class="totals-row" id="totals-row"></div>
+
+<div class="tab-bar" role="tablist" aria-label="Dashboard views">
+  <button class="tab-btn active" data-tab="overview" type="button" role="tab" aria-selected="true">Overview</button>
+  <button class="tab-btn" data-tab="breakdown" type="button" role="tab" aria-selected="false">Breakdown</button>
+</div>
+
+<div id="tab-overview" class="tab-panel active">
+
+<div class="charts-grid">
+  <section class="chart-box wide">
+    <div class="chart-head">
+      <h2>Usage Trend</h2>
+      <div class="chart-controls">
+        <div class="mini-group" role="group" aria-label="Trend metric">
+          <button class="mini-btn metric-btn active" data-metric="aic" type="button">AIC</button>
+          <button class="mini-btn metric-btn" data-metric="requests" type="button">Requests</button>
+          <button class="mini-btn metric-btn" data-metric="tokens" type="button">Tokens</button>
+        </div>
+        <div class="mini-group" role="group" aria-label="Trend granularity">
+          <button class="mini-btn gran-btn active" data-gran="day" type="button">Day</button>
+          <button class="mini-btn gran-btn" data-gran="month" type="button">Month</button>
+        </div>
+      </div>
+    </div>
+    <svg id="column-chart" viewBox="0 0 640 240"></svg>
+  </section>
+  <section class="chart-box">
+    <h2>AIC by Agent</h2>
+    <div class="donut-row">
+      <svg id="pie-agent" viewBox="0 0 200 200" role="img" aria-label="AIC by agent donut chart"></svg>
+      <div id="legend-agent" class="donut-legend"></div>
+    </div>
+  </section>
+  <section class="chart-box">
+    <h2>AIC by Model</h2>
+    <div class="donut-row">
+      <svg id="pie-model" viewBox="0 0 200 200" role="img" aria-label="AIC by model donut chart"></svg>
+      <div id="legend-model" class="donut-legend"></div>
+    </div>
+  </section>
+  <section class="chart-box wide">
+    <h2>Daily AIC &amp; Tokens</h2>
+    <svg id="time-chart" viewBox="0 0 640 330"></svg>
+    <div id="legend-time" class="legend"></div>
+  </section>
+  <section class="chart-box wide">
+    <h2>AIC by Skill</h2>
+    <svg id="bar-skill" viewBox="0 0 640 60"></svg>
+  </section>
+</div>
+
+</div>
+
+<div id="tab-breakdown" class="tab-panel">
+
+<div class="breakdown-grid">
+  <div class="table-box">
+    <h2>Tokens per Spec · click a spec for its phase breakdown</h2>
+    <div id="table-spec"></div>
+  </div>
+  <div class="table-box">
+    <h2>Agent → Skill · click an agent for skills triggered in its requests</h2>
+    <div id="table-agent"></div>
+  </div>
+  <div class="table-box">
+    <h2>Tokens per Skill</h2>
+    <div id="table-skill"></div>
+  </div>
+</div>
+
+</div>
+
+<div class="footnote" id="footnote"></div>
+
+<footer>Refresh: run <code>node collect.js --force</code> (or say "open the usage dashboard" to Copilot) to regenerate this page with the latest data.</footer>
+
+</div>
+
+<div id="viz-tooltip" class="viz-tooltip" role="presentation"></div>
+
+<!--
+  ── Pure aggregation core (mirrors lib/rollup.js's parseDateBoundary / filterEmbeddedRecords /
+  aggregateEmbeddedRecords / dayKeyAsiaSaigon byte-for-byte). No DOM access, no Node globals —
+  runs identically in Node (for the fixture-parity test in __tests__/rollup.test.js) and in the
+  browser. Exposed as `window.PureAggregation` so the test can extract and `vm`-eval this exact
+  <script> block and call the same function names.
+-->
+<script id="pure-aggregation">
+(function () {
+  'use strict';
+
+  var ASIA_SAIGON_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+  function dayKeyAsiaSaigon(ts) {
+    if (typeof ts !== 'number' || !isFinite(ts)) return 'unknown';
+    return new Date(ts + ASIA_SAIGON_OFFSET_MS).toISOString().slice(0, 10);
+  }
+
+  function parseDateBoundary(input, endOfDay) {
+    if (typeof input === 'number' && isFinite(input)) return input;
+    if (typeof input !== 'string' || !input.trim()) return null;
+
+    var trimmed = input.trim();
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+    if (!m) {
+      var parsed = Date.parse(trimmed);
+      return isFinite(parsed) ? parsed : null;
+    }
+
+    var localMidnightUtcMs = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) - ASIA_SAIGON_OFFSET_MS;
+    return endOfDay ? localMidnightUtcMs + 24 * 60 * 60 * 1000 - 1 : localMidnightUtcMs;
+  }
+
+  function filterEmbeddedRecords(records, filters) {
+    var f = filters || {};
+    var sinceMs = f.since !== undefined && f.since !== null ? parseDateBoundary(f.since, false) : null;
+    var untilMs = f.until !== undefined && f.until !== null ? parseDateBoundary(f.until, true) : null;
+    var agentFilter = typeof f.agent === 'string' && f.agent ? f.agent : null;
+
+    return records.filter(function (record) {
+      if (sinceMs !== null && (record.ts === null || record.ts < sinceMs)) return false;
+      if (untilMs !== null && (record.ts === null || record.ts > untilMs)) return false;
+      if (agentFilter && record.agent !== agentFilter) return false;
+      return true;
+    });
+  }
+
+  function emptyBucketEntry() {
+    return { aic: 0, promptTokens: 0, completionTokens: 0, requestCount: 0 };
+  }
+
+  function bumpBucket(bucket, key, record) {
+    if (!bucket[key]) bucket[key] = emptyBucketEntry();
+    bucket[key].aic += record.aic;
+    bucket[key].promptTokens += record.promptTokens;
+    bucket[key].completionTokens += record.completionTokens;
+    bucket[key].requestCount += 1;
+  }
+
+  function aggregateEmbeddedRecords(records, filters) {
+    var filtered = filterEmbeddedRecords(records, filters || {});
+
+    var totals = emptyBucketEntry();
+    var byAgent = {};
+    var bySkill = {};
+    var byModel = {};
+    var byWorkspace = {};
+    var bySpec = {};
+    var byDay = {};
+    var partialCounts = { aging: 0, abandoned: 0, sourceDeleted: 0, aicMissing: 0 };
+
+    for (var i = 0; i < filtered.length; i++) {
+      var record = filtered[i];
+      totals.aic += record.aic;
+      totals.promptTokens += record.promptTokens;
+      totals.completionTokens += record.completionTokens;
+      totals.requestCount += 1;
+
+      bumpBucket(byAgent, record.agent, record);
+      bumpBucket(byModel, record.model, record);
+      bumpBucket(byWorkspace, record.workspace, record);
+      bumpBucket(bySpec, record.spec, record);
+      bumpBucket(byDay, record.day, record);
+      for (var s = 0; s < record.skills.length; s++) bumpBucket(bySkill, record.skills[s], record);
+
+      if (record.abandoned) partialCounts.abandoned += 1;
+      if (record.sourceDeleted) partialCounts.sourceDeleted += 1;
+      if (record.aicMissing) partialCounts.aicMissing += 1;
+    }
+
+    return { totals: totals, byAgent: byAgent, bySkill: bySkill, byModel: byModel, byWorkspace: byWorkspace, bySpec: bySpec, byDay: byDay, partialCounts: partialCounts };
+  }
+
+  window.PureAggregation = {
+    ASIA_SAIGON_OFFSET_MS: ASIA_SAIGON_OFFSET_MS,
+    dayKeyAsiaSaigon: dayKeyAsiaSaigon,
+    parseDateBoundary: parseDateBoundary,
+    filterEmbeddedRecords: filterEmbeddedRecords,
+    aggregateEmbeddedRecords: aggregateEmbeddedRecords,
+  };
+})();
+</script>
+
+<!-- Data shim: window.USAGE_SUMMARY = {...}. Written by collect.js next to this file. Missing
+     (first run never happened yet) is handled gracefully by the app script below. -->
+<script src="usage-summary.js"></script>
+
+<script>
+(function () {
+  'use strict';
+
+  var SVG_NS = 'http://www.w3.org/2000/svg';
+  // 8-slot light categorical palette (validated: CVD/normal-vision separation against the
+  // effective glass surface; sub-3:1 slots covered by visible labels + table views). Slot
+  // order is the CVD-safety mechanism — assign by slot, never cycle. Categories beyond the
+  // slots fold into "Other" (OTHER_COLOR, neutral).
+  var PALETTE = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#4a3aa7', '#e34948'];
+  var OTHER_COLOR = '#8b98ab';
+  var INK = '#0f2540';
+  var INK_MUTED = '#64748f';
+  var GRID = 'rgba(15,37,64,0.08)';
+  var AXIS = 'rgba(15,37,64,0.22)';
+  var MARK_RING = '#ffffff'; // 2px surface ring behind dots so overlapping marks stay separable
+  var FORMULA_LEADERS = ['=', '+', '-', '@'];
+
+  function formatAic(n) {
+    var v = typeof n === 'number' && isFinite(n) ? n : 0;
+    return (Math.round(v * 100) / 100).toFixed(2);
+  }
+
+  function formatNumber(n) {
+    var v = typeof n === 'number' && isFinite(n) ? n : 0;
+    return v.toLocaleString('en-US');
+  }
+
+  function formatCompact(n) {
+    var v = typeof n === 'number' && isFinite(n) ? n : 0;
+    var abs = Math.abs(v);
+    if (abs >= 1e9) return (v / 1e9).toFixed(1).replace(/\.0$/, '') + 'B';
+    if (abs >= 1e6) return (v / 1e6).toFixed(1).replace(/\.0$/, '') + 'M';
+    if (abs >= 1e3) return (v / 1e3).toFixed(1).replace(/\.0$/, '') + 'k';
+    return String(Math.round(v * 10) / 10);
+  }
+
+  function clearChildren(node) {
+    while (node.firstChild) node.removeChild(node.firstChild);
+  }
+
+  function el(tag, attrs) {
+    var node = document.createElement(tag);
+    if (attrs) {
+      Object.keys(attrs).forEach(function (key) {
+        if (key === 'className') node.className = attrs[key];
+        else if (key === 'textContent') node.textContent = attrs[key];
+        else node.setAttribute(key, attrs[key]);
+      });
+    }
+    return node;
+  }
+
+  function svgEl(tag, attrs) {
+    var node = document.createElementNS(SVG_NS, tag);
+    if (attrs) {
+      Object.keys(attrs).forEach(function (key) {
+        node.setAttribute(key, attrs[key]);
+      });
+    }
+    return node;
+  }
+
+  function svgText(text, x, y, extraAttrs) {
+    var attrs = { x: x, y: y, 'font-size': 11, fill: INK_MUTED };
+    if (extraAttrs) Object.keys(extraAttrs).forEach(function (k) { attrs[k] = extraAttrs[k]; });
+    var node = svgEl('text', attrs);
+    node.textContent = text; // textContent only — never innerHTML/innerHTML-adjacent APIs
+    return node;
+  }
+
+  function truncateLabel(text, maxLen) {
+    if (text.length <= maxLen) return text;
+    return text.slice(0, maxLen - 1) + '…';
+  }
+
+  // ── shared hover tooltip (all content set via textContent) ─────────────────────────────────
+
+  var tooltipEl = document.getElementById('viz-tooltip');
+
+  function positionTooltip(evt) {
+    var pad = 14;
+    var w = tooltipEl.offsetWidth;
+    var h = tooltipEl.offsetHeight;
+    var x = evt.clientX + pad;
+    var y = evt.clientY + pad;
+    if (x + w > window.innerWidth - 8) x = evt.clientX - w - pad;
+    if (y + h > window.innerHeight - 8) y = evt.clientY - h - pad;
+    tooltipEl.style.left = x + 'px';
+    tooltipEl.style.top = y + 'px';
+  }
+
+  /** rows: array of [swatchColorOrNull, label, value] */
+  function showTooltip(evt, title, rows) {
+    clearChildren(tooltipEl);
+    tooltipEl.appendChild(el('div', { className: 'tip-title', textContent: title }));
+    rows.forEach(function (row) {
+      var line = el('div', { className: 'tip-row' });
+      if (row[0]) {
+        var sw = el('span', { className: 'tip-swatch' });
+        sw.style.backgroundColor = row[0];
+        line.appendChild(sw);
+      }
+      line.appendChild(el('span', { className: 'tip-label', textContent: row[1] }));
+      line.appendChild(el('span', { className: 'tip-value', textContent: row[2] }));
+      tooltipEl.appendChild(line);
+    });
+    tooltipEl.classList.add('visible');
+    positionTooltip(evt);
+  }
+
+  function hideTooltip() {
+    tooltipEl.classList.remove('visible');
+  }
+
+  var summary = window.USAGE_SUMMARY;
+  var allRecords = summary && Array.isArray(summary.records) ? summary.records : [];
+  var currentFilters = { since: null, until: null };
+
+  // ── trend column chart state (metric + granularity toggles re-render just that chart) ─────
+  var TREND_METRICS = {
+    aic: { label: 'AIC', color: PALETTE[0], hover: '#1c5cab', fmt: formatAic, valueOf: function (b) { return b.aic; } },
+    requests: { label: 'Requests', color: PALETTE[2], hover: '#128a60', fmt: formatNumber, valueOf: function (b) { return b.requestCount; } },
+    tokens: { label: 'Tokens', color: PALETTE[1], hover: '#c94f1f', fmt: formatCompact, valueOf: function (b) { return b.promptTokens + b.completionTokens; } },
+  };
+  var columnMetric = 'aic';
+  var columnGranularity = 'day';
+  var lastAgg = null;
+
+  // ── zero-state / missing-data handling ────────────────────────────────────────────────────
+
+  function renderMissingDataBanner() {
+    var banner = document.getElementById('staleness-banner');
+    banner.className = 'banner empty';
+    banner.textContent =
+      'No usage-summary.js found next to this page yet — run "node collect.js --force" once, ' +
+      'then re-open this file.';
+  }
+
+  // ── staleness banner ───────────────────────────────────────────────────────────────────────
+
+  function renderStalenessBanner() {
+    var banner = document.getElementById('staleness-banner');
+    if (!summary || typeof summary.generatedAt !== 'number') {
+      banner.className = 'banner hidden';
+      return;
+    }
+    var staleAfterHours = typeof summary.staleAfterHours === 'number' ? summary.staleAfterHours : 24;
+    var ageHours = (Date.now() - summary.generatedAt) / 3600000;
+    if (ageHours > staleAfterHours) {
+      banner.className = 'banner stale';
+      banner.textContent =
+        'data may be stale — run collect or check --status (last generated ' +
+        ageHours.toFixed(1) + 'h ago, threshold ' + staleAfterHours + 'h)';
+    } else {
+      banner.className = 'banner hidden';
+    }
+  }
+
+  function renderGeneratedSubtitle() {
+    var subtitle = document.getElementById('generated-subtitle');
+    if (!summary || typeof summary.generatedAt !== 'number') {
+      subtitle.textContent = 'Usage dashboard';
+      return;
+    }
+    subtitle.textContent = 'Generated ' + new Date(summary.generatedAt).toLocaleString();
+  }
+
+  // ── totals header ──────────────────────────────────────────────────────────────────────────
+
+  function renderTotals(agg) {
+    var row = document.getElementById('totals-row');
+    clearChildren(row);
+    var cards = [
+      { label: 'AIC credits', value: formatAic(agg.totals.aic) },
+      { label: 'Prompt tokens', value: formatNumber(agg.totals.promptTokens) },
+      { label: 'Completion tokens', value: formatNumber(agg.totals.completionTokens) },
+      { label: 'Requests', value: formatNumber(agg.totals.requestCount) },
+    ];
+    cards.forEach(function (c) {
+      var card = el('div', { className: 'totals-card' });
+      card.appendChild(el('div', { className: 'label', textContent: c.label }));
+      card.appendChild(el('div', { className: 'value', textContent: c.value }));
+      row.appendChild(card);
+    });
+  }
+
+  // ── "today" hero tiles (always today's data, independent of the range filter) ──────────────
+
+  function renderTodayHero() {
+    var row = document.getElementById('today-row');
+    clearChildren(row);
+    var todayKey = window.PureAggregation.dayKeyAsiaSaigon(Date.now());
+    var todayAgg = window.PureAggregation.aggregateEmbeddedRecords(allRecords, { since: todayKey, until: todayKey });
+    // "unattributed" is rollup.js's placeholder for requests not tied to any spec — a tile
+    // counting "active specs" must not count it as one.
+    var activeSpecs = Object.keys(todayAgg.bySpec).filter(function (k) { return k && k !== 'unattributed' && k !== 'unknown'; });
+    var aging = summary && summary.partialCounts && typeof summary.partialCounts.aging === 'number'
+      ? summary.partialCounts.aging
+      : 0;
+    var cards = [
+      { label: 'AIC spent today', value: formatAic(todayAgg.totals.aic), sub: todayKey },
+      { label: 'Requests today', value: formatNumber(todayAgg.totals.requestCount), sub: aging + ' pending, not yet finalized' },
+      { label: 'Prompt tokens today', value: formatNumber(todayAgg.totals.promptTokens), sub: formatNumber(todayAgg.totals.completionTokens) + ' completion tokens' },
+      {
+        label: 'Active specs today',
+        value: formatNumber(activeSpecs.length),
+        sub: activeSpecs.length ? truncateLabel(activeSpecs.join(', '), 44) : 'no spec-attributed requests yet',
+      },
+    ];
+    cards.forEach(function (c) {
+      var card = el('div', { className: 'hero-card' });
+      card.appendChild(el('div', { className: 'label', textContent: c.label }));
+      card.appendChild(el('div', { className: 'value', textContent: c.value }));
+      var sub = el('div', { className: 'sub', textContent: c.sub });
+      sub.setAttribute('title', c.sub);
+      card.appendChild(sub);
+      row.appendChild(card);
+    });
+  }
+
+  // ── usage-trend column chart (one metric at a time — AIC / requests / tokens — by day or
+  //    month; honors the active range filter) ────────────────────────────────────────────────
+
+  function renderColumnChart(agg) {
+    var svg = document.getElementById('column-chart');
+    clearChildren(svg);
+    var width = 640, height = 240;
+    svg.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
+
+    var metric = TREND_METRICS[columnMetric];
+    var dayKeys = Object.keys(agg.byDay).filter(function (d) { return d !== 'unknown'; }).sort();
+    if (dayKeys.length === 0) {
+      svg.appendChild(svgText('no data in the selected range', width / 2, height / 2, { 'text-anchor': 'middle' }));
+      return;
+    }
+
+    var periods, buckets;
+    if (columnGranularity === 'month') {
+      var byPeriod = {};
+      dayKeys.forEach(function (d) {
+        var p = d.slice(0, 7); // YYYY-MM
+        if (!byPeriod[p]) byPeriod[p] = { aic: 0, promptTokens: 0, completionTokens: 0, requestCount: 0 };
+        var b = agg.byDay[d];
+        byPeriod[p].aic += b.aic;
+        byPeriod[p].promptTokens += b.promptTokens;
+        byPeriod[p].completionTokens += b.completionTokens;
+        byPeriod[p].requestCount += b.requestCount;
+      });
+      periods = Object.keys(byPeriod).sort();
+      buckets = periods.map(function (p) { return byPeriod[p]; });
+    } else {
+      periods = dayKeys;
+      buckets = periods.map(function (d) { return agg.byDay[d]; });
+    }
+
+    var padL = 48, padR = 16, plotTop = 22, baseline = height - 30;
+    var plotW = width - padL - padR;
+    var maxVal = Math.max.apply(null, buckets.map(metric.valueOf).concat([0.0001]));
+    var maxIdx = 0;
+    buckets.forEach(function (b, i) { if (metric.valueOf(b) > metric.valueOf(buckets[maxIdx])) maxIdx = i; });
+
+    // gridlines at max and midpoint with value labels; solid baseline at zero
+    var yMid = (plotTop + baseline) / 2;
+    svg.appendChild(svgEl('line', { x1: padL, y1: plotTop, x2: width - padR, y2: plotTop, stroke: GRID }));
+    svg.appendChild(svgEl('line', { x1: padL, y1: yMid, x2: width - padR, y2: yMid, stroke: GRID }));
+    svg.appendChild(svgEl('line', { x1: padL, y1: baseline, x2: width - padR, y2: baseline, stroke: AXIS }));
+    svg.appendChild(svgText(metric.fmt(maxVal), padL - 8, plotTop + 3, { 'text-anchor': 'end', 'font-size': 9.5 }));
+    svg.appendChild(svgText(metric.fmt(maxVal / 2), padL - 8, yMid + 3, { 'text-anchor': 'end', 'font-size': 9.5 }));
+
+    var slot = plotW / periods.length;
+    var barW = Math.max(Math.min(slot * 0.62, 46), 2);
+
+    buckets.forEach(function (bucketVal, i) {
+      var v = metric.valueOf(bucketVal);
+      var barH = (v / maxVal) * (baseline - plotTop);
+      if (v > 0 && barH < 2) barH = 2;
+      var x = padL + slot * i + (slot - barW) / 2;
+      var y = baseline - barH;
+
+      var bar = svgEl('rect', { x: x, y: y, width: barW, height: barH, rx: 3, fill: metric.color });
+      svg.appendChild(bar);
+
+      // selective direct label: only the peak period gets an always-on value
+      if (i === maxIdx && v > 0) {
+        svg.appendChild(svgText(metric.fmt(v), x + barW / 2, y - 6, {
+          'text-anchor': 'middle', 'font-size': 10, 'font-weight': 600, fill: INK,
+        }));
+      }
+
+      var hit = svgEl('rect', { x: padL + slot * i, y: plotTop - 14, width: slot, height: baseline - plotTop + 14, fill: 'transparent' });
+      hit.addEventListener('mousemove', function (evt) {
+        bar.setAttribute('fill', metric.hover);
+        showTooltip(evt, periods[i], [
+          [TREND_METRICS.aic.color, 'AIC', formatAic(bucketVal.aic)],
+          [TREND_METRICS.requests.color, 'Requests', formatNumber(bucketVal.requestCount)],
+          [TREND_METRICS.tokens.color, 'Tokens', formatNumber(bucketVal.promptTokens + bucketVal.completionTokens)],
+        ]);
+      });
+      hit.addEventListener('mouseleave', function () {
+        bar.setAttribute('fill', metric.color);
+        hideTooltip();
+      });
+      svg.appendChild(hit);
+    });
+
+    // x labels: first, last, and (when room) the middle period
+    svg.appendChild(svgText(periods[0], padL, height - 8, { 'font-size': 9.5 }));
+    if (periods.length > 1) {
+      svg.appendChild(svgText(periods[periods.length - 1], width - padR, height - 8, { 'text-anchor': 'end', 'font-size': 9.5 }));
+    }
+    if (periods.length >= 5) {
+      var midIdx = Math.floor((periods.length - 1) / 2);
+      svg.appendChild(svgText(periods[midIdx], padL + slot * midIdx + slot / 2, height - 8, { 'text-anchor': 'middle', 'font-size': 9.5 }));
+    }
+  }
+
+  // ── donut charts (ring of <circle> stroke-dasharray segments + center total) ───────────────
+
+  function renderPie(svgId, legendId, bucket) {
+    var svg = document.getElementById(svgId);
+    var legendContainer = document.getElementById(legendId);
+    clearChildren(svg);
+    clearChildren(legendContainer);
+
+    var entries = Object.keys(bucket)
+      .map(function (k) { return [k, bucket[k].aic]; })
+      .filter(function (e) { return e[1] > 0; })
+      .sort(function (a, b) { return b[1] - a[1]; });
+
+    if (entries.length === 0) {
+      svg.appendChild(svgText('no data', 100, 104, { 'text-anchor': 'middle' }));
+      return;
+    }
+
+    // Fold everything beyond the fixed palette into "Other" — never cycle hues.
+    var folded = false;
+    if (entries.length > PALETTE.length) {
+      var kept = entries.slice(0, PALETTE.length - 1);
+      var rest = entries.slice(PALETTE.length - 1);
+      var otherSum = 0;
+      for (var ri = 0; ri < rest.length; ri++) otherSum += rest[ri][1];
+      kept.push(['Other (' + rest.length + ' more)', otherSum]);
+      entries = kept;
+      folded = true;
+    }
+
+    var total = entries.reduce(function (s, e) { return s + e[1]; }, 0);
+    var cx = 100, cy = 100, r = 70, strokeWidth = 28;
+    var circumference = 2 * Math.PI * r;
+    var gap = entries.length > 1 ? 3 : 0; // 2–3px surface gap between segments
+    var offset = 0;
+    var segments = [];
+
+    var legendList = el('ul', { className: 'legend' });
+
+    function highlightSegment(idx) {
+      segments.forEach(function (seg, j) {
+        seg.setAttribute('opacity', j === idx ? '1' : '0.4');
+        seg.setAttribute('stroke-width', j === idx ? strokeWidth + 3 : strokeWidth);
+      });
+    }
+
+    function resetSegments() {
+      segments.forEach(function (seg) {
+        seg.setAttribute('opacity', '1');
+        seg.setAttribute('stroke-width', strokeWidth);
+      });
+    }
+
+    entries.forEach(function (entry, i) {
+      var key = entry[0], value = entry[1];
+      var frac = value / total;
+      var dashFull = frac * circumference;
+      var dash = Math.max(dashFull - gap, 0.6);
+      var color = folded && i === entries.length - 1 ? OTHER_COLOR : PALETTE[i];
+
+      var circle = svgEl('circle', {
+        cx: cx, cy: cy, r: r, fill: 'none', stroke: color, 'stroke-width': strokeWidth,
+        'stroke-dasharray': dash + ' ' + (circumference - dash),
+        'stroke-dashoffset': String(-(offset + gap / 2)),
+        transform: 'rotate(-90 ' + cx + ' ' + cy + ')',
+      });
+      circle.addEventListener('mousemove', function (evt) {
+        highlightSegment(i);
+        showTooltip(evt, key, [
+          [color, 'AIC', formatAic(value)],
+          [null, 'Share', (frac * 100).toFixed(1) + '%'],
+        ]);
+      });
+      circle.addEventListener('mouseleave', function () {
+        resetSegments();
+        hideTooltip();
+      });
+      svg.appendChild(circle);
+      segments.push(circle);
+      offset += dashFull;
+
+      var li = el('li');
+      li.setAttribute('title', key);
+      var swatch = el('span', { className: 'swatch' });
+      swatch.style.backgroundColor = color;
+      li.appendChild(swatch);
+      li.appendChild(el('span', { className: 'legend-name', textContent: key }));
+      li.appendChild(el('span', { className: 'legend-pct', textContent: (frac * 100).toFixed(1) + '%' }));
+      li.appendChild(el('span', { className: 'legend-val', textContent: formatAic(value) }));
+      li.addEventListener('mouseenter', function () { highlightSegment(i); });
+      li.addEventListener('mouseleave', function () { resetSegments(); });
+      legendList.appendChild(li);
+    });
+
+    // center total inside the ring
+    svg.appendChild(svgText(formatAic(total), cx, cy - 2, {
+      'text-anchor': 'middle', 'font-size': 20, 'font-weight': 650, fill: INK,
+    }));
+    svg.appendChild(svgText('TOTAL AIC', cx, cy + 16, {
+      'text-anchor': 'middle', 'font-size': 8.5, fill: INK_MUTED, 'letter-spacing': '0.12em',
+    }));
+
+    legendContainer.appendChild(legendList);
+  }
+
+  // ── daily activity: two stacked, aligned single-series panels (AIC / tokens). One shared
+  //    x-domain, each panel its own y-scale — never two scales overlaid in one plot. ──────────
+
+  function renderTimeChart(agg) {
+    var svg = document.getElementById('time-chart');
+    var legend = document.getElementById('legend-time');
+    clearChildren(svg);
+    clearChildren(legend);
+
+    var width = 640, height = 330;
+    svg.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
+
+    var days = Object.keys(agg.byDay).filter(function (d) { return d !== 'unknown'; }).sort();
+    if (days.length === 0) {
+      svg.appendChild(svgText('no data in the selected range', width / 2, height / 2, { 'text-anchor': 'middle' }));
+      return;
+    }
+
+    var padL = 48, padR = 16;
+    var plotW = width - padL - padR;
+    var panels = [
+      {
+        title: 'AIC CREDITS', color: PALETTE[0], top: 30, bottom: 148, guard: 0.01,
+        valueOf: function (d) { return agg.byDay[d].aic; }, fmt: formatAic,
+      },
+      {
+        title: 'TOKENS · PROMPT + COMPLETION', color: PALETTE[1], top: 192, bottom: 306, guard: 1,
+        valueOf: function (d) { return agg.byDay[d].promptTokens + agg.byDay[d].completionTokens; }, fmt: formatCompact,
+      },
+    ];
+
+    function xAt(i) {
+      return days.length > 1 ? padL + (i * plotW) / (days.length - 1) : padL + plotW / 2;
+    }
+
+    panels.forEach(function (panel) {
+      var maxVal = Math.max.apply(null, days.map(panel.valueOf).concat([panel.guard]));
+      panel.maxVal = maxVal;
+      panel.yOf = function (val) {
+        return panel.bottom - (val / maxVal) * (panel.bottom - panel.top);
+      };
+
+      // panel title with a series color chip (single series per panel — the title is the legend)
+      svg.appendChild(svgEl('rect', { x: padL, y: panel.top - 20, width: 8, height: 8, rx: 2, fill: panel.color }));
+      svg.appendChild(svgText(panel.title, padL + 14, panel.top - 12, {
+        'font-size': 9.5, 'letter-spacing': '0.08em', fill: INK_MUTED,
+      }));
+
+      // gridlines at max and midpoint, value labels on the left; baseline at zero
+      var yMid = (panel.top + panel.bottom) / 2;
+      svg.appendChild(svgEl('line', { x1: padL, y1: panel.top, x2: width - padR, y2: panel.top, stroke: GRID }));
+      svg.appendChild(svgEl('line', { x1: padL, y1: yMid, x2: width - padR, y2: yMid, stroke: GRID }));
+      svg.appendChild(svgEl('line', { x1: padL, y1: panel.bottom, x2: width - padR, y2: panel.bottom, stroke: AXIS }));
+      svg.appendChild(svgText(panel.fmt(maxVal), padL - 8, panel.top + 3, { 'text-anchor': 'end', 'font-size': 9.5 }));
+      svg.appendChild(svgText(panel.fmt(maxVal / 2), padL - 8, yMid + 3, { 'text-anchor': 'end', 'font-size': 9.5 }));
+
+      var linePoints = days.map(function (d, i) { return xAt(i) + ',' + panel.yOf(panel.valueOf(d)); }).join(' ');
+
+      if (days.length > 1) {
+        // soft area fill under the line, then the line itself
+        var areaPoints = linePoints + ' ' + xAt(days.length - 1) + ',' + panel.bottom + ' ' + xAt(0) + ',' + panel.bottom;
+        svg.appendChild(svgEl('polygon', { points: areaPoints, fill: panel.color, 'fill-opacity': 0.10 }));
+        svg.appendChild(svgEl('polyline', {
+          points: linePoints, fill: 'none', stroke: panel.color, 'stroke-width': 2,
+          'stroke-linejoin': 'round', 'stroke-linecap': 'round',
+        }));
+      }
+
+      // end-point marker with surface ring + direct label of the latest value
+      var lastIdx = days.length - 1;
+      var lastX = xAt(lastIdx);
+      var lastY = panel.yOf(panel.valueOf(days[lastIdx]));
+      svg.appendChild(svgEl('circle', { cx: lastX, cy: lastY, r: 3.5, fill: panel.color, stroke: MARK_RING, 'stroke-width': 2 }));
+      svg.appendChild(svgText(panel.fmt(panel.valueOf(days[lastIdx])), lastX - 7, lastY - 8, {
+        'text-anchor': 'end', 'font-size': 10.5, 'font-weight': 600, fill: INK,
+      }));
+    });
+
+    // x labels: first, last, and (when room) the middle day
+    svg.appendChild(svgText(days[0], padL, height - 6, { 'font-size': 9.5 }));
+    if (days.length > 1) {
+      svg.appendChild(svgText(days[days.length - 1], width - padR, height - 6, { 'text-anchor': 'end', 'font-size': 9.5 }));
+    }
+    if (days.length >= 5) {
+      var midIdx = Math.floor((days.length - 1) / 2);
+      svg.appendChild(svgText(days[midIdx], xAt(midIdx), height - 6, { 'text-anchor': 'middle', 'font-size': 9.5 }));
+    }
+
+    // hover layer: vertical guide + per-panel dots + tooltip, one hit-rect per day
+    var guide = svgEl('line', {
+      x1: 0, x2: 0, y1: panels[0].top, y2: panels[1].bottom,
+      stroke: 'rgba(255,255,255,0.25)', 'stroke-width': 1, 'stroke-dasharray': '3 3', opacity: 0,
+    });
+    svg.appendChild(guide);
+    var hoverDots = panels.map(function (panel) {
+      var dot = svgEl('circle', { r: 4, fill: panel.color, stroke: MARK_RING, 'stroke-width': 2, opacity: 0 });
+      svg.appendChild(dot);
+      return dot;
+    });
+
+    days.forEach(function (d, i) {
+      var x = xAt(i);
+      var halfStep = days.length > 1 ? plotW / (days.length - 1) / 2 : plotW / 2;
+      var hitX = Math.max(padL, x - halfStep);
+      var hitW = Math.min(width - padR, x + halfStep) - hitX;
+      var hit = svgEl('rect', {
+        x: hitX, y: panels[0].top - 24, width: hitW, height: panels[1].bottom - (panels[0].top - 24),
+        fill: 'transparent',
+      });
+      hit.addEventListener('mousemove', function (evt) {
+        guide.setAttribute('x1', x);
+        guide.setAttribute('x2', x);
+        guide.setAttribute('opacity', 1);
+        panels.forEach(function (panel, pi) {
+          hoverDots[pi].setAttribute('cx', x);
+          hoverDots[pi].setAttribute('cy', panel.yOf(panel.valueOf(d)));
+          hoverDots[pi].setAttribute('opacity', 1);
+        });
+        showTooltip(evt, d, [
+          [PALETTE[0], 'AIC', formatAic(agg.byDay[d].aic)],
+          [PALETTE[1], 'Tokens', formatNumber(agg.byDay[d].promptTokens + agg.byDay[d].completionTokens)],
+          [null, 'Requests', formatNumber(agg.byDay[d].requestCount)],
+        ]);
+      });
+      hit.addEventListener('mouseleave', function () {
+        guide.setAttribute('opacity', 0);
+        hoverDots.forEach(function (dot) { dot.setAttribute('opacity', 0); });
+        hideTooltip();
+      });
+      svg.appendChild(hit);
+    });
+  }
+
+  // ── AIC-by-skill horizontal bar chart ────────────────────────────────────────────────────────
+
+  function renderSkillBars(agg) {
+    var svg = document.getElementById('bar-skill');
+    clearChildren(svg);
+
+    var entries = Object.keys(agg.bySkill)
+      .map(function (k) { return [k, agg.bySkill[k].aic]; })
+      .sort(function (a, b) { return b[1] - a[1]; });
+
+    if (entries.length === 0) {
+      svg.setAttribute('viewBox', '0 0 640 60');
+      svg.appendChild(svgText('no data (no request touched a skill in this range)', 20, 34));
+      return;
+    }
+
+    var rowHeight = 30, width = 640, labelWidth = 185, valueGutter = 64;
+    var barMaxWidth = width - labelWidth - valueGutter;
+    var maxVal = Math.max.apply(null, entries.map(function (e) { return e[1]; }).concat([0.01]));
+    var totalVal = entries.reduce(function (s, e) { return s + e[1]; }, 0);
+    var height = entries.length * rowHeight + 8;
+    svg.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
+
+    entries.forEach(function (entry, i) {
+      var key = entry[0], val = entry[1];
+      var y = i * rowHeight + 4;
+      var barY = y + 9, barH = 12;
+      var barWidth = Math.max((val / maxVal) * barMaxWidth, 2);
+
+      svg.appendChild(svgText(truncateLabel(key, 26), 0, y + 19, { fill: INK, 'font-size': 11.5 }));
+      // faint full-width track behind each bar keeps rows scannable at small values
+      svg.appendChild(svgEl('rect', {
+        x: labelWidth, y: barY, width: barMaxWidth, height: barH, rx: 4, fill: 'rgba(15,37,64,0.06)',
+      }));
+      var bar = svgEl('rect', { x: labelWidth, y: barY, width: barWidth, height: barH, rx: 4, fill: PALETTE[0] });
+      svg.appendChild(bar);
+      svg.appendChild(svgText(formatAic(val), labelWidth + barWidth + 8, y + 19, {
+        fill: INK, 'font-size': 11, 'font-weight': 600,
+      }));
+
+      var hit = svgEl('rect', { x: 0, y: y, width: width, height: rowHeight, fill: 'transparent' });
+      hit.addEventListener('mousemove', function (evt) {
+        bar.setAttribute('fill', '#1c5cab');
+        showTooltip(evt, key, [
+          [PALETTE[0], 'AIC', formatAic(val)],
+          [null, 'Share', totalVal > 0 ? ((val / totalVal) * 100).toFixed(1) + '%' : '0%'],
+        ]);
+      });
+      hit.addEventListener('mouseleave', function () {
+        bar.setAttribute('fill', PALETTE[0]);
+        hideTooltip();
+      });
+      svg.appendChild(hit);
+    });
+  }
+
+  // ── expandable breakdown tables (spec → phases, agent → skills) ────────────────────────────
+
+  var TABLE_HEADERS = [['Key', ''], ['AIC', 'num'], ['Prompt', 'num'], ['Completion', 'num'], ['Requests', 'num']];
+
+  function numCells(tr, v) {
+    tr.appendChild(el('td', { textContent: formatAic(v.aic), className: 'num' }));
+    tr.appendChild(el('td', { textContent: formatNumber(v.promptTokens), className: 'num' }));
+    tr.appendChild(el('td', { textContent: formatNumber(v.completionTokens), className: 'num' }));
+    tr.appendChild(el('td', { textContent: formatNumber(v.requestCount), className: 'num' }));
+  }
+
+  /**
+   * Table whose parent rows expand into child rows on click/Enter/Space.
+   * parents: [{ key, v }] sorted; childRowsFor(key) -> [{ label, v, residual }].
+   * childNoun labels the parent's sub-count badge ("phases", "skills").
+   */
+  function renderExpandableTable(containerId, parents, childRowsFor, childNoun) {
+    var container = document.getElementById(containerId);
+    clearChildren(container);
+
+    var table = el('table', { className: 'data-table' });
+    var thead = el('thead');
+    var headRow = el('tr');
+    TABLE_HEADERS.forEach(function (h) {
+      headRow.appendChild(el('th', { textContent: h[0], className: h[1] }));
+    });
+    thead.appendChild(headRow);
+    table.appendChild(thead);
+
+    var tbody = el('tbody');
+    if (parents.length === 0) {
+      var emptyRow = el('tr');
+      var emptyCell = el('td', { textContent: '(none)' });
+      emptyCell.setAttribute('colspan', '5');
+      emptyRow.appendChild(emptyCell);
+      tbody.appendChild(emptyRow);
+    }
+    parents.forEach(function (parent) {
+      var childRows = childRowsFor(parent.key);
+      var realChildCount = childRows.filter(function (c) { return !c.residual; }).length;
+
+      var tr = el('tr', { className: 'expand-row' });
+      tr.setAttribute('tabindex', '0');
+      tr.setAttribute('aria-expanded', 'false');
+      var keyCell = el('td');
+      keyCell.appendChild(el('span', { className: 'chev', textContent: '▶' }));
+      keyCell.appendChild(document.createTextNode(parent.key));
+      keyCell.appendChild(el('span', {
+        className: 'sub-count',
+        textContent: realChildCount + ' ' + childNoun,
+      }));
+      tr.appendChild(keyCell);
+      numCells(tr, parent.v);
+      tbody.appendChild(tr);
+
+      var childTrs = childRows.map(function (child) {
+        var ctr = el('tr', { className: 'child-row hidden-row' });
+        ctr.appendChild(el('td', { textContent: child.label }));
+        numCells(ctr, child.v);
+        tbody.appendChild(ctr);
+        return ctr;
+      });
+
+      function toggle() {
+        var open = tr.className.indexOf('open') !== -1;
+        tr.className = open ? 'expand-row' : 'expand-row open';
+        tr.setAttribute('aria-expanded', String(!open));
+        childTrs.forEach(function (ctr) {
+          ctr.className = open ? 'child-row hidden-row' : 'child-row';
+        });
+      }
+      tr.addEventListener('click', toggle);
+      tr.addEventListener('keydown', function (evt) {
+        if (evt.key === 'Enter' || evt.key === ' ') {
+          evt.preventDefault();
+          toggle();
+        }
+      });
+    });
+    table.appendChild(tbody);
+    container.appendChild(table);
+  }
+
+  /**
+   * Tokens per Spec with per-phase drill-down. Phase rows aggregate every request whose
+   * `phases[]` carries that "<spec>/<phase>" composite (regardless of the request's own
+   * first-match `spec`); the residual row counts this spec's requests that touched no phase
+   * file of their own spec — so phase sums can differ from the parent by design (footnote).
+   */
+  function renderSpecPhaseTable(containerId, records, bySpec) {
+    var phaseBuckets = {};
+    var noPhase = {};
+    records.forEach(function (r) {
+      var phases = r.phases || [];
+      var ownPhase = false;
+      phases.forEach(function (p) {
+        bumpTableBucket(phaseBuckets, p, r);
+        if (p.indexOf(r.spec + '/') === 0) ownPhase = true;
+      });
+      if (!ownPhase) bumpTableBucket(noPhase, r.spec, r);
+    });
+
+    var parents = Object.keys(bySpec)
+      .map(function (k) { return { key: k, v: bySpec[k] }; })
+      .sort(function (a, b) { return b.v.aic - a.v.aic; });
+
+    renderExpandableTable(containerId, parents, function (specKey) {
+      var prefix = specKey + '/';
+      var rows = Object.keys(phaseBuckets)
+        .filter(function (p) { return p.indexOf(prefix) === 0; })
+        .sort() // phase files are zero-padded (phase-01…) so string order is phase order
+        .map(function (p) { return { label: p.slice(prefix.length), v: phaseBuckets[p] }; });
+      if (noPhase[specKey]) {
+        rows.push({ label: '(no phase file touched)', v: noPhase[specKey], residual: true });
+      }
+      return rows;
+    }, 'phases');
+  }
+
+  /** Agent → skills-triggered-in-that-agent's-requests hierarchy (per-request co-occurrence). */
+  function renderAgentSkillTable(containerId, records, byAgent) {
+    var skillsByAgent = {};
+    var noSkill = {};
+    records.forEach(function (r) {
+      if (!skillsByAgent[r.agent]) skillsByAgent[r.agent] = {};
+      if (r.skills.length === 0) {
+        bumpTableBucket(noSkill, r.agent, r);
+      } else {
+        r.skills.forEach(function (s) { bumpTableBucket(skillsByAgent[r.agent], s, r); });
+      }
+    });
+
+    var parents = Object.keys(byAgent)
+      .map(function (k) { return { key: k, v: byAgent[k] }; })
+      .sort(function (a, b) { return b.v.aic - a.v.aic; });
+
+    renderExpandableTable(containerId, parents, function (agentKey) {
+      var bucket = skillsByAgent[agentKey] || {};
+      var rows = Object.keys(bucket)
+        .map(function (s) { return { label: s, v: bucket[s] }; })
+        .sort(function (a, b) { return b.v.aic - a.v.aic; });
+      if (noSkill[agentKey]) {
+        rows.push({ label: '(no skill triggered)', v: noSkill[agentKey], residual: true });
+      }
+      return rows;
+    }, 'skills');
+  }
+
+  /** Same accumulation shape as the aggregation core's buckets, for dashboard-local cross-tabs. */
+  function bumpTableBucket(bucket, key, record) {
+    if (!bucket[key]) bucket[key] = { aic: 0, promptTokens: 0, completionTokens: 0, requestCount: 0 };
+    bucket[key].aic += record.aic;
+    bucket[key].promptTokens += record.promptTokens;
+    bucket[key].completionTokens += record.completionTokens;
+    bucket[key].requestCount += 1;
+  }
+
+  // ── tables ─────────────────────────────────────────────────────────────────────────────────
+
+  function renderBucketTable(containerId, bucket) {
+    var container = document.getElementById(containerId);
+    clearChildren(container);
+
+    var rows = Object.keys(bucket)
+      .map(function (k) { return { key: k, v: bucket[k] }; })
+      .sort(function (a, b) { return b.v.aic - a.v.aic; });
+
+    var table = el('table', { className: 'data-table' });
+    var thead = el('thead');
+    var headRow = el('tr');
+    [['Key', ''], ['AIC', 'num'], ['Prompt', 'num'], ['Completion', 'num'], ['Requests', 'num']].forEach(function (h) {
+      headRow.appendChild(el('th', { textContent: h[0], className: h[1] }));
+    });
+    thead.appendChild(headRow);
+    table.appendChild(thead);
+
+    var tbody = el('tbody');
+    if (rows.length === 0) {
+      var emptyRow = el('tr');
+      var emptyCell = el('td', { textContent: '(none)' });
+      emptyCell.setAttribute('colspan', '5');
+      emptyRow.appendChild(emptyCell);
+      tbody.appendChild(emptyRow);
+    } else {
+      rows.forEach(function (row) {
+        var tr = el('tr');
+        tr.appendChild(el('td', { textContent: row.key }));
+        tr.appendChild(el('td', { textContent: formatAic(row.v.aic), className: 'num' }));
+        tr.appendChild(el('td', { textContent: formatNumber(row.v.promptTokens), className: 'num' }));
+        tr.appendChild(el('td', { textContent: formatNumber(row.v.completionTokens), className: 'num' }));
+        tr.appendChild(el('td', { textContent: formatNumber(row.v.requestCount), className: 'num' }));
+        tbody.appendChild(tr);
+      });
+    }
+    table.appendChild(tbody);
+    container.appendChild(table);
+  }
+
+  // ── footnote ───────────────────────────────────────────────────────────────────────────────
+
+  function renderFootnote(agg) {
+    var container = document.getElementById('footnote');
+    clearChildren(container);
+    var pc = agg.partialCounts;
+    // "aging" (currently-pending, not-yet-finalized requests) has no ledger line, so it can't
+    // be derived from the range-filtered `agg` this function is called with (aggregateEmbeddedRecords
+    // always reports 0 for it — see rollup.js's module doc comment). It IS present, correctly,
+    // on the run-level embedded summary (usage-summary.js's window.USAGE_SUMMARY, sourced from
+    // state.json's pending count) — read it from there instead. Unlike the other three counts
+    // below, this figure is always the GLOBAL pending count, not filtered by the active range.
+    var aging = summary && summary.partialCounts && typeof summary.partialCounts.aging === 'number'
+      ? summary.partialCounts.aging
+      : 0;
+    var p1 = document.createElement('p');
+    p1.appendChild(document.createTextNode(
+      'Incomplete data: '
+    ));
+    var strong = document.createElement('strong');
+    strong.textContent =
+      aging + ' aging (pending, not yet finalized — total, not filtered by the selected range), ' +
+      pc.abandoned + ' abandoned, ' +
+      pc.sourceDeleted + ' source deleted, ' +
+      pc.aicMissing + ' AIC missing';
+    p1.appendChild(strong);
+    p1.appendChild(document.createTextNode(' (abandoned / source deleted / AIC missing reflect the selected range).'));
+    container.appendChild(p1);
+
+    var p2 = document.createElement('p');
+    p2.textContent =
+      'A request that touches multiple skills (or multiple phase files) is counted once per ' +
+      'skill/phase in the skill views and the phase drill-down — those sums can exceed the ' +
+      'request-unique totals above by design. Phase rows credit a request to a phase only when ' +
+      'a tool call touched that phase file; "(no phase file touched)" collects the rest.';
+    container.appendChild(p2);
+  }
+
+  // ── CSV / MD export (client-side, Blob + a[download]) ────────────────────────────────────────
+
+  function csvGuard(value) {
+    var s = String(value);
+    return FORMULA_LEADERS.indexOf(s.charAt(0)) !== -1 ? "'" + s : s;
+  }
+
+  function csvCell(value) {
+    var guarded = csvGuard(value);
+    if (/[",\n\r]/.test(guarded)) return '"' + guarded.replace(/"/g, '""') + '"';
+    return guarded;
+  }
+
+  function buildCsv(records) {
+    var header = ['requestId', 'day', 'ts', 'workspace', 'agent', 'skills', 'model', 'spec', 'phases', 'aic', 'promptTokens', 'completionTokens', 'partial', 'aicMissing', 'abandoned', 'sourceDeleted'];
+    var lines = [header.join(',')];
+    records.forEach(function (r) {
+      var row = [
+        r.requestId, r.day, r.ts === null ? '' : r.ts, r.workspace, r.agent, r.skills.join('|'), r.model, r.spec,
+        (r.phases || []).join('|'),
+        r.aic, r.promptTokens, r.completionTokens, r.partial, r.aicMissing, r.abandoned, r.sourceDeleted,
+      ];
+      lines.push(row.map(csvCell).join(','));
+    });
+    return lines.join('\r\n') + '\r\n';
+  }
+
+  function mdEscape(s) {
+    return String(s).replace(/\|/g, '\\|');
+  }
+
+  function renderMdTable(title, bucket) {
+    var rows = Object.keys(bucket)
+      .map(function (k) { return [k, bucket[k]]; })
+      .sort(function (a, b) { return b[1].aic - a[1].aic; });
+    var lines = ['## ' + title, '', '| Key | AIC | Prompt Tokens | Completion Tokens | Requests |', '|---|---|---|---|---|'];
+    if (rows.length === 0) {
+      lines.push('| (none) | | | | |');
+    } else {
+      rows.forEach(function (row) {
+        lines.push('| ' + mdEscape(row[0]) + ' | ' + formatAic(row[1].aic) + ' | ' + row[1].promptTokens + ' | ' + row[1].completionTokens + ' | ' + row[1].requestCount + ' |');
+      });
+    }
+    return lines.join('\n');
+  }
+
+  function buildMarkdownReport(agg, filters) {
+    var lines = ['# Usage Report', '', 'Generated: ' + new Date().toISOString()];
+    if (filters.since) lines.push('Since: ' + filters.since);
+    if (filters.until) lines.push('Until: ' + filters.until);
+    lines.push('', '## Totals', '',
+      '- AIC: ' + formatAic(agg.totals.aic),
+      '- Prompt tokens: ' + agg.totals.promptTokens,
+      '- Completion tokens: ' + agg.totals.completionTokens,
+      '- Requests: ' + agg.totals.requestCount, '');
+    lines.push(renderMdTable('By Agent', agg.byAgent), '');
+    lines.push(renderMdTable('By Skill (multi-count)', agg.bySkill), '');
+    lines.push(renderMdTable('By Model', agg.byModel), '');
+    lines.push(renderMdTable('By Workspace', agg.byWorkspace), '');
+    lines.push(renderMdTable('By Spec', agg.bySpec), '');
+    // "aging" is run-level (pending requests have no ledger line), so like the on-screen
+    // footnote it must come from the embedded summary, not the range-filtered aggregation.
+    var mdAging = summary && summary.partialCounts && typeof summary.partialCounts.aging === 'number'
+      ? summary.partialCounts.aging
+      : 0;
+    lines.push('## Partial / Incomplete Data', '',
+      '- Aging (pending, not yet finalized — total, not filtered by the selected range): ' + mdAging,
+      '- Abandoned: ' + agg.partialCounts.abandoned,
+      '- Source deleted: ' + agg.partialCounts.sourceDeleted,
+      '- AIC missing: ' + agg.partialCounts.aicMissing, '');
+    return lines.join('\n');
+  }
+
+  function downloadBlob(filename, content, mimeType) {
+    var blob = new Blob([content], { type: mimeType });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.setAttribute('download', filename);
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
+  function timestampSlug() {
+    return new Date().toISOString().replace(/[:.]/g, '-');
+  }
+
+  // ── filter state + re-render orchestration ───────────────────────────────────────────────────
+
+  function currentFilteredRecords() {
+    return window.PureAggregation.filterEmbeddedRecords(allRecords, currentFilters);
+  }
+
+  function rerenderAll() {
+    var agg = window.PureAggregation.aggregateEmbeddedRecords(allRecords, currentFilters);
+    var filtered = window.PureAggregation.filterEmbeddedRecords(allRecords, currentFilters);
+    lastAgg = agg;
+    renderTotals(agg);
+    renderColumnChart(agg);
+    renderPie('pie-agent', 'legend-agent', agg.byAgent);
+    renderPie('pie-model', 'legend-model', agg.byModel);
+    renderTimeChart(agg);
+    renderSkillBars(agg);
+    renderSpecPhaseTable('table-spec', filtered, agg.bySpec);
+    renderAgentSkillTable('table-agent', filtered, agg.byAgent);
+    renderBucketTable('table-skill', agg.bySkill);
+    renderFootnote(agg);
+  }
+
+  function setPreset(preset) {
+    var buttons = document.querySelectorAll('.preset-btn');
+    for (var i = 0; i < buttons.length; i++) buttons[i].className = buttons[i].getAttribute('data-preset') === preset ? 'preset-btn active' : 'preset-btn';
+
+    var todayKey = window.PureAggregation.dayKeyAsiaSaigon(Date.now());
+    if (preset === 'today') {
+      currentFilters = { since: todayKey, until: todayKey };
+    } else if (preset === '7d') {
+      currentFilters = { since: window.PureAggregation.dayKeyAsiaSaigon(Date.now() - 6 * 86400000), until: todayKey };
+    } else if (preset === '30d') {
+      currentFilters = { since: window.PureAggregation.dayKeyAsiaSaigon(Date.now() - 29 * 86400000), until: todayKey };
+    } else {
+      currentFilters = { since: null, until: null };
+    }
+    document.getElementById('since-input').value = currentFilters.since || '';
+    document.getElementById('until-input').value = currentFilters.until || '';
+    rerenderAll();
+  }
+
+  function wireControls() {
+    var buttons = document.querySelectorAll('.preset-btn');
+    for (var i = 0; i < buttons.length; i++) {
+      buttons[i].addEventListener('click', function (evt) {
+        setPreset(evt.currentTarget.getAttribute('data-preset'));
+      });
+    }
+    document.getElementById('apply-custom-btn').addEventListener('click', function () {
+      var allBtns = document.querySelectorAll('.preset-btn');
+      for (var i = 0; i < allBtns.length; i++) allBtns[i].className = 'preset-btn';
+      var sinceVal = document.getElementById('since-input').value || null;
+      var untilVal = document.getElementById('until-input').value || null;
+      currentFilters = { since: sinceVal, until: untilVal };
+      rerenderAll();
+    });
+    var tabBtns = document.querySelectorAll('.tab-btn');
+    for (var t = 0; t < tabBtns.length; t++) {
+      tabBtns[t].addEventListener('click', function (evt) {
+        var tab = evt.currentTarget.getAttribute('data-tab');
+        for (var j = 0; j < tabBtns.length; j++) {
+          var isActive = tabBtns[j] === evt.currentTarget;
+          tabBtns[j].className = isActive ? 'tab-btn active' : 'tab-btn';
+          tabBtns[j].setAttribute('aria-selected', String(isActive));
+        }
+        document.getElementById('tab-overview').className = tab === 'overview' ? 'tab-panel active' : 'tab-panel';
+        document.getElementById('tab-breakdown').className = tab === 'breakdown' ? 'tab-panel active' : 'tab-panel';
+      });
+    }
+    var metricBtns = document.querySelectorAll('.metric-btn');
+    for (var m = 0; m < metricBtns.length; m++) {
+      metricBtns[m].addEventListener('click', function (evt) {
+        columnMetric = evt.currentTarget.getAttribute('data-metric');
+        for (var j = 0; j < metricBtns.length; j++) {
+          metricBtns[j].className = metricBtns[j] === evt.currentTarget ? 'mini-btn metric-btn active' : 'mini-btn metric-btn';
+        }
+        if (lastAgg) renderColumnChart(lastAgg);
+      });
+    }
+    var granBtns = document.querySelectorAll('.gran-btn');
+    for (var g = 0; g < granBtns.length; g++) {
+      granBtns[g].addEventListener('click', function (evt) {
+        columnGranularity = evt.currentTarget.getAttribute('data-gran');
+        for (var j = 0; j < granBtns.length; j++) {
+          granBtns[j].className = granBtns[j] === evt.currentTarget ? 'mini-btn gran-btn active' : 'mini-btn gran-btn';
+        }
+        if (lastAgg) renderColumnChart(lastAgg);
+      });
+    }
+    document.getElementById('btn-export-csv').addEventListener('click', function () {
+      downloadBlob('usage-export-' + timestampSlug() + '.csv', buildCsv(currentFilteredRecords()), 'text/csv;charset=utf-8');
+    });
+    document.getElementById('btn-export-md').addEventListener('click', function () {
+      var agg = window.PureAggregation.aggregateEmbeddedRecords(allRecords, currentFilters);
+      downloadBlob('usage-export-' + timestampSlug() + '.md', buildMarkdownReport(agg, currentFilters), 'text/markdown;charset=utf-8');
+    });
+  }
+
+  function init() {
+    renderGeneratedSubtitle();
+    renderStalenessBanner();
+    if (!summary) {
+      renderMissingDataBanner();
+    }
+    renderTodayHero();
+    wireControls();
+    rerenderAll();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();
+</script>
+
+</body>
+</html>
